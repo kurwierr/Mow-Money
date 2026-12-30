@@ -52,6 +52,9 @@
     <h1 id="pauseTitle">Paused</h1>
     <p id="pauseText"></p>
     <button id="resume">Keep mowing</button>
+    <p id="coopText" class="muted"></p>
+    <button id="invite">Play co-op</button>
+    <button id="leave" class="ghost" hidden>Leave co-op</button>
     <button id="difficulty" class="ghost">Change difficulty</button>
     <button id="reset" class="ghost">Reset progress</button>
   </section>
@@ -64,6 +67,8 @@
     <p class="muted">Each difficulty keeps its own save.</p>
   </section>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="game.js"></script>
+<script src="coop.js"></script>
 </body>
 </html>

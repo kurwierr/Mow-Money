@@ -1,18 +1,24 @@
 'use strict';
+// co-op: a guest opens an invite link and never touches their own save
+const params = new URLSearchParams(location.search), GUEST = params.has('join');
+let store = {getItem(k) { return this[k] ?? null; }, setItem(k, v) { this[k] = v; }, removeItem(k) { delete this[k]; }};
+if (!GUEST) try { store = window.localStorage; } catch (e) { console.warn('Storage blocked', e); }
+const net = {conn:null, target:null, other:null, out:[], tick() {}, mowFriend() {}, buy() {}}; // filled in by coop.js
+
 // difficulty: each one has its own field size, prices and save
 let mode = null;
-try { mode = localStorage.getItem('mowmoney-mode'); } catch (e) { console.warn('Storage blocked', e); }
+try { mode = GUEST ? params.get('mode') : store.getItem('mowmoney-mode'); } catch (e) { console.warn('Storage blocked', e); }
 const EASY = mode === 'easy';
 
 // upgrade levels 0..8 of the one mower
 const LEVEL = {width:[24,40,64,104,168,264,420,600,800], speed:[90,115,140,165,190,220,260,280,300], blades:[1,1.2,1.5,2,2.5,3,4,5,6]};
-const cost = list => list.map(v => +(v * (EASY ? 0.203 : 2.53)).toPrecision(2));
+const cost = list => list.map(v => +(v * (EASY ? 0.203 : 1.22)).toPrecision(2));
 const TIER = [200,1800,1e4,5.5e4,2.3e5,8.5e5,3e6,7.5e6];
 const PRICE = {width:cost(TIER.map(v => v*.45)), speed:cost(TIER.map(v => v*.25)), blades:cost(TIER.map(v => v*.3)),
   bots:cost([1500,8000,4e4,1.8e5,6e5,2e6,5e6,1.2e7])};
 const mower = () => ({w:LEVEL.width[state.width], speed:LEVEL.speed[state.speed], y:LEVEL.blades[state.blades]});
 const CELL = 8, N = 64, SIZE = CELL * N, BASE = .1, PREFIX = EASY ? 'mowmoney.easy.' : 'mowmoney.';
-const HALF = EASY ? 20 : 56, TOTAL = (2*HALF)**2 * N*N, EDGE = HALF*SIZE; // field: 1.3 km (easy) or 3.6 km (hard) across
+const HALF = EASY ? 20 : 85, TOTAL = (2*HALF)**2 * N*N, EDGE = HALF*SIZE; // field: 1.3 km (easy) or 5.4 km (hard) across
 const $ = id => document.getElementById(id);
 const canvas = $('game');
 let ctx = canvas.getContext('2d', {alpha:false});
@@ -23,7 +29,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const state = {money:0, cells:0, x:0, y:0, a:-Math.PI/2, time:0, won:0, width:0, speed:0, blades:0, bots:0,
   earned:0, spent:0, dist:0, botCells:0, best:0, muted:0, ach:[]};
 try {
-  const s = JSON.parse(localStorage.getItem(PREFIX + 'state'));
+  const s = JSON.parse(store.getItem(PREFIX + 'state'));
   if (s) {
     for (const k in state) if (Array.isArray(state[k]) ? Array.isArray(s[k]) : Number.isFinite(s[k])) state[k] = s[k];
     if (s.cur !== undefined && s.width === undefined) state.width = state.speed = state.blades = clamp(s.cur, 0, 8); // old save
@@ -43,13 +49,13 @@ function storeChunk(key, c) {
     }
     data += String.fromCharCode(n + 32);
   }
-  localStorage.setItem(PREFIX + 'c.' + key, data);
+  store.setItem(PREFIX + 'c.' + key, data);
   c.dirty = false;
 }
 function save() {
   if (resetting) return;
   try {
-    localStorage.setItem(PREFIX + 'state', JSON.stringify(state));
+    store.setItem(PREFIX + 'state', JSON.stringify(state));
     for (const [key, c] of chunks) if (c.dirty) storeChunk(key, c);
   } catch (e) {
     if (!warned) toast('Cannot save: browser storage is full or blocked.');
@@ -108,7 +114,7 @@ function getChunk(cx, cy) {
   let c = chunks.get(key);
   if (!c) {
     let bits = new Uint8Array(N * N), count = 0;
-    try { bits = decode(localStorage.getItem(PREFIX + 'c.' + key)); }
+    try { bits = decode(store.getItem(PREFIX + 'c.' + key)); }
     catch (e) { console.warn('Damaged sector', key, e); }
     for (let i = 0; i < N * N; i++) count += bits[i];
     c = {cx, cy, bits, count, canvas:null, g:null, id:(cy+HALF)*2*HALF + cx+HALF, dirty:false, used:frame};
@@ -141,6 +147,7 @@ function reward(c, i) {
   c.bits[i] = 1; c.count++;
   if (c.canvas) paintCell(c, i);
   counts[c.id] = c.count;
+  if (net.conn) net.out.push(c.id*N*N + i);
   const value = BASE * mower().y * cheat.income;
   state.earned += value;
   if (botTurn) state.botCells++;
@@ -202,7 +209,7 @@ function sound() {
   const on = !state.muted && !paused && !shopOpen, t = ac.currentTime;
   engine.frequency.setTargetAtTime(46 + speed*.14, t, .1);
   engineGain.gain.setTargetAtTime(on ? (speed > 3 ? .06 : .025) : 0, t, .1);
-  cutGain.gain.setTargetAtTime(on && speed > 3 && gained > 0 ? .045 : 0, t, .08);
+  cutGain.gain.setTargetAtTime(on && speed > 3 && (gained > 0 || GUEST) ? .045 : 0, t, .08);
 }
 function beep(notes) {
   if (!ac || state.muted) return;
@@ -235,9 +242,9 @@ function paintMap(cx, cy, count) {
   bg.globalAlpha = 1;
 }
 try {
-  for (const k of Object.keys(localStorage).filter(k => k.startsWith(PREFIX + 'c.'))) {
+  for (const k of Object.keys(store).filter(k => k.startsWith(PREFIX + 'c.'))) {
     const [cx, cy] = k.slice(PREFIX.length + 2).split(',').map(Number);
-    const d = localStorage.getItem(k);
+    const d = store.getItem(k);
     paintMap(cx, cy, d === '1' ? N*N : decode(d).reduce((a, b) => a + b, 0));
   }
 } catch (e) { console.warn('Could not build the map', e); }
@@ -247,6 +254,7 @@ function drawMap() {
   mini.drawImage(base, 0, 0, 224, 224);
   const dot = (p, r, color) => { mini.fillStyle = color; mini.beginPath(); mini.arc((p.x/EDGE + 1)*112, (p.y/EDGE + 1)*112, r, 0, 7); mini.fill(); };
   for (const b of bots) dot(b, 2.5, '#7fd6d0');
+  if (net.other) dot(net.other, 4, '#ffcf5a');
   dot(state, 4, '#fff');
 }
 
@@ -301,9 +309,9 @@ const ACH = [
   ['Grass tycoon', EASY ? 'Earn $1,000,000' : 'Earn $10,000,000', () => state.earned >= (EASY ? 1e6 : 1e7)],
   ['Tinkerer', 'Buy your first upgrade', () => state.width + state.speed + state.blades > 0],
   ['Wide load', 'Max out the cutting deck', () => state.width === 8],
-  ['Fully tuned', EASY ? 'Max out all mower upgrades' : 'Buy 21 mower upgrades', () => state.width + state.speed + state.blades >= (EASY ? 24 : 21)],
+  ['Fully tuned', 'Max out all mower upgrades', () => state.width + state.speed + state.blades === 24],
   ['Helping hand', 'Buy a bot', () => state.bots > 0],
-  ['Robot army', EASY ? 'Own 6 bots' : 'Own 5 bots', () => state.bots >= (EASY ? 6 : 5)],
+  ['Robot army', EASY ? 'Own 6 bots' : 'Own 8 bots', () => state.bots >= (EASY ? 6 : 8)],
   ['Road trip', 'Drive 10 km', () => state.dist >= 1e4],
   ['Dedicated', EASY ? 'Play for 30 minutes' : 'Play for 1 hour', () => state.time >= (EASY ? 1800 : 3600)],
   ['1 percent', 'Mow 1% of the field', () => percent() >= 1],
@@ -347,6 +355,7 @@ $('list').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   const k = b.dataset.u, price = PRICE[k][state[k]];
+  if (GUEST) return net.buy(k);
   if (state.money < price) return;
   state.money -= price; state.spent += price; state[k]++;
   beep([660, 990, 1320]);
@@ -426,7 +435,7 @@ addEventListener('keydown', e => {
   if (!$('modes').hidden) { if (e.code === 'Escape' && mode) setOverlay(false, true); return; }
   if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && !paused) setOverlay(!shopOpen, false); }
   else if (e.code === 'Escape') { if (!e.repeat) setOverlay(false, !shopOpen && !paused); }
-  else if (e.code === 'Backquote') { e.preventDefault(); if (!e.repeat) $('trainer').hidden = !$('trainer').hidden; }
+  else if (e.code === 'Backquote') { e.preventDefault(); if (!e.repeat && !GUEST) $('trainer').hidden = !$('trainer').hidden; }
   else if (e.code === 'KeyC') { if (!e.repeat && !shopOpen) setOverlay(false, false, $('career').hidden); }
   else if (e.code === 'KeyN') { if (!e.repeat) { state.muted = state.muted ? 0 : 1; toast(state.muted ? 'Sound off' : 'Sound on'); } }
   else if (e.code === 'KeyM') { if (!e.repeat) $('map').classList.toggle('big'); }
@@ -442,7 +451,7 @@ $('resume').onclick = () => setOverlay(false, false);
 $('reset').onclick = e => {
   if (e.target.textContent === 'Reset progress') { e.target.textContent = 'Click again to erase everything'; return; }
   resetting = true;
-  Object.keys(localStorage).filter(k => k === PREFIX + 'state' || k.startsWith(PREFIX + 'c.')).forEach(k => localStorage.removeItem(k));
+  Object.keys(store).filter(k => k === PREFIX + 'state' || k.startsWith(PREFIX + 'c.')).forEach(k => store.removeItem(k));
   location.reload();
 };
 
@@ -457,7 +466,7 @@ $('modes').addEventListener('click', e => {
   if (!b) return;
   const pick = b.dataset.mode;
   save();
-  try { localStorage.setItem('mowmoney-mode', pick); }
+  try { store.setItem('mowmoney-mode', pick); }
   catch (err) { toast('Cannot save the choice: browser storage is full or blocked.'); return; }
   mode = pick;
   if ((pick === 'easy') !== EASY) location.reload();
@@ -491,9 +500,12 @@ function update(dt) {
   travel += speed*dt;
   state.dist += speed*dt/16;
   gained = 0;
+  if (!GUEST) {
   if (speed > 3 || a0 !== state.a) mow(x0, y0, a0, state.x, state.y, state.a);
   updateBots(dt);
-  rate += (gained/dt - rate) * Math.min(1, dt*1.5);
+  net.mowFriend();
+  }
+  if (!GUEST) rate += (gained/dt - rate) * Math.min(1, dt*1.5);
   floatSum += gained; floatT += dt;
   if (floatT > .7) {
     if (floatSum >= 1) floats.push({x:state.x, y:state.y - 20, text:`+$${fmt(floatSum)}`, life:1});
@@ -584,6 +596,11 @@ function draw(t, dt) {
   ctx.strokeStyle = '#8b7355'; ctx.lineWidth = 10; ctx.strokeRect(-EDGE-5, -EDGE-5, 2*EDGE+10, 2*EDGE+10);
   for (const p of bits) box(p.x, p.y, 4, 2, '#a9bd73');
   for (const b of bots) drawBot(b, t);
+  if (net.other) {
+    const o = net.other;
+    drawMachine(o.x, o.y, o.a, t, o.moving);
+    ctx.fillStyle = '#fff'; ctx.fillText(GUEST ? 'Host' : 'Friend', o.x, o.y - size().bw);
+  }
   drawMachine(state.x, state.y, state.a, t, speed > 3);
   ctx.fillStyle = '#f3f0dc'; ctx.textAlign = 'center'; ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
   for (const f of floats) { ctx.globalAlpha = Math.min(1, f.life*2); ctx.fillText(f.text, f.x, f.y); }
@@ -604,12 +621,13 @@ function prefetch(x0, x1, y0, y1) {
 function loop(now) {
   const dt = clamp((now - last)/1000, .001, .05);
   last = now; frame++;
-  if (!shopOpen && !paused) {
+  if (net.conn || (!shopOpen && !paused)) { // co-op never freezes the shared field
     update(dt);
     saveT += dt; hudT += dt;
     if (saveT > 4) { save(); saveT = 0; }
     if (hudT > .1) { hud(); hudT = 0; }
   }
+  net.tick(dt);
   sound();
   draw(now/1000, dt);
   requestAnimationFrame(loop);
