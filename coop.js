@@ -3,6 +3,7 @@
 let peer = null, link = '', sendT = 0, shopKey = '';
 const info = text => $('coopText').textContent = text;
 const ok = (...v) => v.every(Number.isFinite);
+const options = () => ({config:{iceServers:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}]}});
 
 function buy(k) {
   const price = Object.hasOwn(UPGRADES, k) && PRICE[k][state[k]];
@@ -22,13 +23,15 @@ function invite() {
   }
   if (location.protocol === 'file:') info('Note: a friend can only use the link from the online (GitHub Pages) version.');
   const code = 'mowmoney-' + Math.random().toString(36).slice(2, 10);
-  peer = new Peer(code);
+  peer = new Peer(code, options());
   peer.on('open', () => {
     link = `${location.href.split(/[?#]/)[0]}?join=${code}&mode=${EASY ? 'easy' : 'hard'}`;
     info(link); $('invite').textContent = 'Copy invite link';
   });
   peer.on('error', e => info('Co-op error: ' + e.type));
   peer.on('connection', conn => {
+    toast('A friend is connecting…');
+    setTimeout(() => { if (!net.conn) info('A friend tried to join, but the direct connection did not open. Link: ' + link); }, 15000);
     conn.on('open', () => {
       if (net.conn) return conn.close(); // two players only
       save();
@@ -78,10 +81,19 @@ function join(code) {
   };
   lost('Connecting to your friend…');
   if (!window.Peer) return info('Could not load the co-op library. Check your connection and reload.');
-  peer = new Peer();
+  let conn = null;
+  setTimeout(() => { // say where it got stuck
+    if (net.conn) return;
+    const pc = conn && conn.peerConnection;
+    lost(!conn ? 'Step 1 failed: cannot reach the PeerJS server. Check VPN, ad blocker or firewall.'
+      : !pc || !pc.remoteDescription ? 'Step 2 failed: the host did not answer. Is the host tab still open?'
+      : `Step 3 failed: the host answered, but the direct connection did not open (${pc.iceConnectionState}).`);
+  }, 15000);
+  peer = new Peer(options());
   peer.on('error', e => lost(`Could not connect (${e.type}). Ask for a new link.`));
   peer.on('open', () => {
-    const conn = peer.connect(code, {reliable:true});
+    info('Looking for the host…');
+    conn = peer.connect(code, {reliable:true});
     conn.on('data', d => {
       if (d.t === 'map') for (const [k, v] of d.list) {
         store.setItem(k, v);
