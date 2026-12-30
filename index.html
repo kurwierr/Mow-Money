@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mow Money</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="panel" id="wallet"><strong id="money">$0</strong><span id="rate"></span></div>
+<div class="panel" id="progress">
+  <div class="line"><span id="fieldLabel">Field mown</span><b id="pct"></b></div>
+  <div class="bar"><i id="fieldFill"></i></div>
+  <div class="line muted"><span id="area"></span><span id="time"></span></div>
+  <canvas id="map" width="224" height="224" aria-label="Field map"></canvas>
+</div>
+<div class="panel" id="machine">
+  <canvas id="icon" width="96" height="80"></canvas>
+  <div><b>Your mower</b><div class="muted" id="next"></div><div class="bar"><i id="nextFill"></i></div></div>
+</div>
+<div class="panel" id="keys"><span><kbd>WASD</kbd> Drive</span><span><kbd>Tab</kbd> Shop</span><span><kbd>M</kbd> Map</span><span><kbd>C</kbd> Career</span><span><kbd>N</kbd> Sound</span><span><kbd>Esc</kbd> Pause</span></div>
+<div class="panel" id="trainer" hidden>
+  <b>Trainer (`)</b>
+  <button data-cheat="cash">+$10,000</button>
+  <button data-cheat="rich">+$10,000,000</button>
+  <button data-cheat="unlock">Max upgrades and bots</button>
+  <button data-cheat="speed">Speed: ×1</button>
+  <button data-cheat="income">Income: ×1</button>
+  <button data-cheat="mow">Mow 80 m around me</button>
+  <button data-cheat="home">Teleport to centre</button>
+</div>
+<div id="toast" role="status"></div>
+<div class="overlay" id="shop" hidden>
+  <section>
+    <header><h1>Upgrades</h1><b id="shopMoney"></b><button id="closeShop">Close</button></header>
+    <canvas id="shopPreview" width="520" height="160"></canvas>
+    <div id="list"></div>
+  </section>
+</div>
+<div class="overlay" id="career" hidden>
+  <section>
+    <header><h1>Career</h1><button id="closeCareer">Close</button></header>
+    <div class="grid" id="stats"></div>
+    <h2 id="achTitle"></h2>
+    <div class="grid" id="achs"></div>
+  </section>
+</div>
+<div class="overlay" id="pause" hidden>
+  <section class="small">
+    <h1 id="pauseTitle">Paused</h1>
+    <p id="pauseText"></p>
+    <button id="resume">Keep mowing</button>
+    <button id="difficulty" class="ghost">Change difficulty</button>
+    <button id="reset" class="ghost">Reset progress</button>
+  </section>
+</div>
+<div class="overlay" id="modes" hidden>
+  <section class="small">
+    <h1>Choose difficulty</h1>
+    <button data-mode="easy">Easy: about 1 hour</button>
+    <button data-mode="hard">Hard: about 10 hours</button>
+    <p class="muted">Each difficulty keeps its own save.</p>
+  </section>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
