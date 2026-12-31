@@ -29,6 +29,10 @@ function invite() {
     info(link); $('invite').textContent = 'Copy invite link';
   });
   peer.on('error', e => info('Co-op error: ' + e.type));
+  peer.on('disconnected', () => {
+    info('Lost the PeerJS server, reconnecting…');
+    setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 2000);
+  });
   peer.on('connection', conn => {
     toast('A friend is connecting…');
     setTimeout(() => { if (!net.conn) info('A friend tried to join, but the direct connection did not open. Link: ' + link); }, 15000);
@@ -82,7 +86,7 @@ function join(code) {
   lost('Connecting to your friend…');
   if (!window.Peer) return info('Could not load the co-op library. Check your connection and reload.');
   let conn = null;
-  setTimeout(() => { // say where it got stuck
+  const timer = setTimeout(() => { // say where it got stuck
     if (net.conn) return;
     const pc = conn && conn.peerConnection;
     lost(!conn ? 'Step 1 failed: cannot reach the PeerJS server. Check VPN, ad blocker or firewall.'
@@ -90,7 +94,7 @@ function join(code) {
       : `Step 3 failed: the host answered, but the direct connection did not open (${pc.iceConnectionState}).`);
   }, 15000);
   peer = new Peer(options());
-  peer.on('error', e => lost(`Could not connect (${e.type}). Ask for a new link.`));
+  peer.on('error', e => { clearTimeout(timer); lost(`Could not connect (${e.type}). Ask for a new link.`); });
   peer.on('open', () => {
     info('Looking for the host…');
     conn = peer.connect(code, {reliable:true});
