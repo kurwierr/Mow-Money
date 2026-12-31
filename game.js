@@ -262,16 +262,23 @@ function drawMap() {
 const bots = [];
 let botTurn = false;
 const botStats = () => ({w:clamp(mower().w*.15, 16, 160), v:mower().speed*.7});
-function claim(b) { // unfinished sector nearest to you that no other bot is working on
-  const taken = new Set(bots.map(o => o.sector));
+const sectorX = i => (i % (2*HALF) - HALF + .5)*SIZE, sectorY = i => (Math.floor(i / (2*HALF)) - HALF + .5)*SIZE;
+// is any player within r sectors of sector i?
+const near = (i, r) => (net.target ? [state, net.target] : [state])
+  .some(p => Math.abs(sectorX(i) - p.x) < r*SIZE && Math.abs(sectorY(i) - p.y) < r*SIZE);
+function claim(b) { // each bot works its own part of the field, away from the players
+  const taken = new Set(bots.map(o => o.sector)), a = bots.indexOf(b)*Math.PI/4;
+  const hx = Math.cos(a)*EDGE*.6, hy = Math.sin(a)*EDGE*.6;
   let best = -1, dist = Infinity;
   for (let i = 0; i < counts.length; i++) {
     if (counts[i] >= N*N || taken.has(i)) continue;
-    const d = Math.hypot((i % (2*HALF) - HALF + .5)*SIZE - state.x, ((i / (2*HALF) | 0) - HALF + .5)*SIZE - state.y);
+    let d = Math.hypot(sectorX(i) - hx, sectorY(i) - hy);
+    if (d < dist && near(i, 4)) d += 1e7; // only when nothing else is left
     if (d < dist) { dist = d; best = i; }
   }
-  b.sector = best; b.lane = 0; b.dir = 1; b.cutting = false;
-  b.sx = (best % (2*HALF) - HALF)*SIZE; b.sy = ((best / (2*HALF) | 0) - HALF)*SIZE;
+  b.sector = best; b.lane = 0; b.dir = 1; b.cutting = false; b.safe = best >= 0 && !near(best, 4);
+  b.sx = sectorX(best) - SIZE/2; b.sy = sectorY(best) - SIZE/2;
+  if (best >= 0) { b.x = b.sx; b.y = b.sy + 8; }
 }
 function updateBots(dt) {
   while (bots.length < state.bots) {
@@ -281,7 +288,7 @@ function updateBots(dt) {
   const {w, v} = botStats();
   botTurn = true;
   for (const b of bots) {
-    if (b.sector < 0 || counts[b.sector] >= N*N) claim(b);
+    if (b.sector < 0 || counts[b.sector] >= N*N || (b.safe && near(b.sector, 2))) claim(b);
     if (b.sector < 0) continue;
     const step = w*.9, ly = b.sy + Math.min(SIZE - w/2, w/2 + b.lane*step);
     const tx = b.sx + ((b.dir > 0) === b.cutting ? SIZE : 0);
